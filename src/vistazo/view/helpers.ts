@@ -40,6 +40,36 @@ export function propsKey(props: VistazoScene["props"]): string {
  * An image's element: an <img>, or for a video (webm), a muted looping
  * <video> playing like Owlbear plays it. Readable by a canvas either way (CORS).
  */
+/** What syncAttachments last put on each card. */
+const attachmentsShown = new WeakMap<HTMLElement, string>();
+
+/**
+ * What's attached to a token on the Attachment layer (see Token.attachments) on its picture's card,
+ * over its picture, where the map has it: one SVG at the picture's middle, scaled by the card's scale
+ * (--u, screen px a scene px: see placeOne), so it follows the card as it moves and grows. Put again
+ * only if it changed.
+ */
+export function syncAttachments(disc: HTMLElement, token: Token) {
+  const markup = (token.attachments ?? []).map((attachment) => attachment.svg).join("");
+  if ((attachmentsShown.get(disc) ?? "") === markup) {
+    return;
+  }
+  attachmentsShown.set(disc, markup);
+  const old = disc.querySelector<SVGSVGElement>(":scope > svg.atts");
+  old?.querySelectorAll("video").forEach(stopVideo);
+  old?.remove();
+  if (!markup) {
+    return;
+  }
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "atts");
+  svg.setAttribute("width", "1");
+  svg.setAttribute("height", "1");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = markup;
+  disc.append(svg);
+}
+
 export function mediaElement(url: string, video: boolean): HTMLImageElement | HTMLVideoElement {
   if (!video) {
     const img = document.createElement("img");

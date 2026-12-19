@@ -24,7 +24,7 @@ import { markerBaseColor, markerLookFromMetadata } from "../tokenHeight/markers"
 import { followMap, LABEL_FONT_SIZE } from "../render/lecturaItems";
 import { getStoredTheme, THEME_STORAGE_KEYS, type Color, type Theme } from "../theme/themes";
 import { applyLabelTextStyle, getColorString } from "../util/color";
-import { formatDistance } from "../util/flattenGridScale";
+import { formatHeight } from "../util/flattenGridScale";
 import { getPluginId } from "../util/getPluginId";
 import { getGridType } from "../util/gridAxonometry";
 
@@ -273,8 +273,8 @@ function label(shape: TerrainShape, scale: GridScale, color: Color, size: number
   const top = points.reduce((best, p) => (p[1] < best[1] ? p : best), points[0]);
   // A ramp says where it goes from and to.
   const text = shape.slope
-    ? `${formatDistance(scale, shape.slope.low)} -> ${formatDistance(scale, shape.height)}`
-    : `${shape.height > 0 ? "▲" : shape.height < 0 ? "▼" : ""} ${formatDistance(scale, Math.abs(shape.height))}`.trim();
+    ? `${formatHeight(scale, shape.slope.low)} -> ${formatHeight(scale, shape.height)}`
+    : `${shape.height > 0 ? "▲" : shape.height < 0 ? "▼" : ""} ${formatHeight(scale, Math.abs(shape.height))}`.trim();
   const item = buildLabel()
     .plainText(text)
     .position({ x: top[0], y: top[1] })

@@ -11,7 +11,7 @@ import { getAllTokenHeightMarkers, getTokenHeight, setTokenHeightMarker } from "
 import { clampHeight, heightStepOf, stepHeight } from "../engine/heights";
 import { gridUnit } from "../util/flattenGridScale";
 import { watchTheme } from "./theme";
-import { fixedGround, globalSettingsFromMetadata, terrainOn } from "../settings/globalSettings";
+import { globalSettingsFromMetadata, shownBase, terrainOn } from "../settings/globalSettings";
 import { terrainAt } from "../terrain/terrain";
 import { mapAnchors, reliefZones } from "../relief/measure";
 import { useReliefs } from "../relief/useReliefs";
@@ -46,8 +46,8 @@ export function TokenHeightPicker() {
   /** tokenId -> height above the ground it stands on, for the selected tokens. */
   const [heights, setHeights] = useState<Map<string, number>>(new Map());
   /**
-   * tokenId -> what's added to show its height: the terrain where it is,
-   * when heights are shown above one fixed ground (GlobalSettings.groundLevel); else 0.
+   * tokenId -> what's added to show its height: the terrain where it is less
+   * the map's ground's height (see shownBase); 0 with no terrain.
    */
   const [below, setBelow] = useState<Map<string, number>>(new Map());
   const reliefs = useReliefs();
@@ -80,14 +80,14 @@ export function TokenHeightPicker() {
           )
         );
         const settings = globalSettingsFromMetadata(metadata);
-        const terrain =
-          fixedGround(settings) && terrainOn(settings, gridType) ? reliefZones(reliefs, mapAnchors(items), dpi) : [];
+        const counts = terrainOn(settings, gridType);
+        const terrain = counts ? reliefZones(reliefs, mapAnchors(items), dpi) : [];
         const positions = new Map(items.map((item) => [item.id, item.position]));
         setBelow(
           new Map(
             selection.map((id) => {
               const position = positions.get(id);
-              return [id, position ? terrainAt(terrain, position) : 0];
+              return [id, position ? shownBase(settings, terrainAt(terrain, position), counts) : 0];
             })
           )
         );
@@ -101,10 +101,10 @@ export function TokenHeightPicker() {
 
   /**
    * Sets each selected token to the height `next` gives it from the one
-   * shown, kept above the ground it stands on. The ground (0) is standing
-   * on the terrain, wherever heights are shown from.
+   * shown, kept above the ground it stands on. `ground`: standing on the
+   * terrain instead, wherever heights are shown from.
    */
-  async function applyHeights(next: (height: number) => number) {
+  async function applyHeights(next: (height: number) => number, ground = false) {
     if (selection.length === 0) {
       return;
     }
@@ -114,7 +114,7 @@ export function TokenHeightPicker() {
     for (const token of tokens) {
       const added = below.get(token.id) ?? 0;
       const target = next((heights.get(token.id) ?? 0) + added);
-      const height = clampHeight(target === 0 ? 0 : target - added);
+      const height = ground ? 0 : clampHeight(target - added);
       updated.set(token.id, height);
       groups.set(height, [...(groups.get(height) ?? []), token]);
     }
@@ -137,6 +137,7 @@ export function TokenHeightPicker() {
         gridScale={gridScale}
         onStep={(direction) => applyHeights((height) => stepHeight(height, direction, bandSet))}
         onSet={(height) => applyHeights(() => height)}
+        onGround={() => applyHeights(() => 0, true)}
       />
     );
   }
@@ -195,7 +196,7 @@ export function TokenHeightPicker() {
                       title={`${band.name} · ${t(DIRECTION_LABEL_KEYS[direction.id])}`}
                       // No separate "remove marker" control: clicking the
                       // active cell again puts the token back on the ground.
-                      onClick={() => applyHeights(() => (active ? 0 : height))}
+                      onClick={() => (active ? applyHeights(() => 0, true) : applyHeights(() => height))}
                       dangerouslySetInnerHTML={{ __html: svg }}
                     />
                   </td>
@@ -211,7 +212,7 @@ export function TokenHeightPicker() {
 
 /**
  * Cell-by-cell heights: one cell down or up, the height itself (typed in
- * the grid's own units, e.g. "35" ft, rounded to whole cells), and back to
+ * the grid's own units, e.g. "35" ft, to a quarter of a cell), and back to
  * the ground.
  */
 export function UnitStepper({
@@ -219,6 +220,7 @@ export function UnitStepper({
   gridScale,
   onStep,
   onSet,
+  onGround,
   label,
   end,
   fine,
@@ -228,26 +230,31 @@ export function UnitStepper({
   gridScale: GridScale;
   onStep: (direction: 1 | -1) => void;
   onSet: (height: number) => void;
+  /** The Ground button: standing on the terrain (else a height of 0). */
+  onGround?: () => void;
   /** A name for the row, before it (the terrain entry's rows have one each). */
   label?: string;
   /** In place of the Ground button at the end. */
   end?: React.ReactNode;
-  /** A height typed by hand kept as typed (to hundredths of a cell), not rounded to whole cells. */
+  /** A height typed by hand kept as typed (to hundredths of a cell), not rounded to quarter cells. */
   fine?: boolean;
 }) {
   const t = useTranslation();
   const multiplier = gridScale.parsed.multiplier || 1;
-  const shown = current === undefined ? "" : String(+(current * multiplier).toFixed(fine ? Math.max(2, gridScale.parsed.digits) : gridScale.parsed.digits));
+  // To a quarter of a cell (as heights go: see formatHeight), or to hundredths if `fine`.
+  const step = fine ? 100 : 4;
+  const shown = current === undefined ? "" : String(+((Math.round(current * step) / step) * multiplier).toFixed(Math.max(2, gridScale.parsed.digits)));
   const [draft, setDraft] = useState(shown);
   useEffect(() => setDraft(shown), [shown]);
 
   function commit() {
     const value = Number(draft.replace(",", "."));
-    if (draft.trim() === "" || !Number.isFinite(value)) {
+    // Left as shown (rounded): not a change.
+    if (draft === shown || draft.trim() === "" || !Number.isFinite(value)) {
       setDraft(shown);
       return;
     }
-    const height = clampHeight(fine ? Math.round((value / multiplier) * 100) / 100 : Math.round(value / multiplier));
+    const height = clampHeight(Math.round((value / multiplier) * step) / step);
     if (height === current) {
       setDraft(shown);
     } else {
@@ -286,7 +293,7 @@ export function UnitStepper({
       {end ?? (
         <button
           className={current === 0 ? "step-button ground active" : "step-button ground"}
-          onClick={() => onSet(0)}
+          onClick={() => (onGround ? onGround() : onSet(0))}
         >
           {t("onMap.ground")}
         </button>

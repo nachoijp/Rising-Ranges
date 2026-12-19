@@ -7,8 +7,10 @@ import { owns, type Stacked } from "./stack";
 
 // What's measured from the reliefs, wherever it's measured (the background
 // page, the Distances panel, the token height picker): each map image that
-// has one as a zone, at the relief's heights (on a slab, its top): all of it,
-// or over another image's relief, only its own shapes (see stack.ts).
+// has one as a zone, at the relief's heights: all of it, or over another
+// image's relief, only its own shapes (see stack.ts). Slabs aren't ground, as
+// in the Vistazo: a token stands on one by its height marker (see
+// terrain/landing.ts, which raises it there when it's moved onto one).
 
 /** A map image: what a relief belongs to (edited even hidden; measured, see mapAnchors, only shown). */
 export const isMapImage = (item: Item): item is Image => item.type === "IMAGE" && item.layer === "MAP";
@@ -40,17 +42,22 @@ export function reliefZones(reliefs: Map<string, Relief>, anchors: Map<string, A
     const at = (point: { x: number; y: number }) => sceneToCell(anchor, dpi, point.x, point.y);
     // Its own slabs: not a doorway's lintel (the cut's, after them: see doorCut.ts), stood on by nobody.
     const own = relief.source.data.shapes.length;
+    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x <= w && y <= h;
     return {
       id: `relief:${entry.id}`,
       height: 0,
       area: 0,
       contains: (point) => {
         const [x, y] = at(point);
-        return x >= 0 && y >= 0 && x <= w && y <= h && (owns(entry, dpi, point.x, point.y) !== null || !!relief.slabAt(x, y, own));
+        return inside(x, y) && owns(entry, dpi, point.x, point.y) !== null;
       },
       surface: (point) => {
         const [x, y] = at(point);
-        return relief.slabAt(x, y, own)?.top ?? relief.evaluate(x, y);
+        return relief.evaluate(x, y);
+      },
+      slabs: (point) => {
+        const [x, y] = at(point);
+        return inside(x, y) ? relief.slabsAt(x, y, own) : [];
       },
     };
   });

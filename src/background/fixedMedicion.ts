@@ -7,7 +7,7 @@ import { getMetadata } from "../util/getMetadata";
 import { isPoint } from "../util/isPoint";
 import { getStoredTheme, THEME_STORAGE_KEYS } from "../theme/themes";
 import { bandSetFromMetadata } from "../bandSets/bandSets";
-import { fixedGround, globalSettingsFromMetadata, terrainOn } from "../settings/globalSettings";
+import { globalSettingsFromMetadata, shownBase, terrainOn } from "../settings/globalSettings";
 import { resolveDisplay, showsDistance } from "../settings/display";
 import { languageFromMetadata, type Language } from "../i18n/language";
 import { translate } from "../i18n/translate";
@@ -386,10 +386,12 @@ async function reconcile() {
     const ctx: LecturaContext = { bandSet, theme, dpi, axonometry, language, gridScale, showDistance, display };
     const origin: LecturaOrigin = { center: fixed.center, height: altitude ? fixed.height : 0, radius: fixed.radius };
     // Heights are kept above the ground each one stands on; the terrain there is added here.
-    const terrain = terrainOn(settings, gridType) ? terrainNow() : [];
-    const measuredFrom: LecturaOrigin = { ...origin, height: origin.height + terrainAt(terrain, origin.center) };
-    // Its label: above its own ground, or above the fixed one (GlobalSettings.groundLevel).
-    const shownHeight = fixedGround(settings) ? measuredFrom.height : origin.height;
+    const counts = terrainOn(settings, gridType);
+    const terrain = counts ? terrainNow() : [];
+    const below = terrainAt(terrain, origin.center);
+    const measuredFrom: LecturaOrigin = { ...origin, height: origin.height + below };
+    // Its label: above the map's ground (GlobalSettings.groundHeight).
+    const shownHeight = origin.height + shownBase(settings, below, counts);
     const isSecret = fixed === secret;
     const ctxSignature = JSON.stringify([fixed.id, measuredFrom, shownHeight, bandSet, display, language, theme, dpi, axonometry, gridScale, isSecret]);
     const lecturasEnabled = display.lecturaStyle !== "none" || display.lecturaLabel !== "none";

@@ -6,14 +6,17 @@ import fallSvg from "../assets/fall.svg?raw";
 import { getBandLabel, LABEL_FONT_SIZE, lecturaColor } from "../render/lecturaItems";
 import { getPluginId } from "../util/getPluginId";
 import { terrainNow } from "../relief/live";
-import { terrainAt } from "../terrain/terrain";
-import { formatDistance } from "../util/flattenGridScale";
+import { floorsAt, landedOwn, TOLD_LANDING_CHANNEL, type ToldLandingMessage } from "../terrain/landing";
+import { bandSetFromMetadata } from "../bandSets/bandSets";
+import { getTokenHeight, isTokenHeightMarker, setTokenHeightMarker } from "../tokenHeight/markers";
+import { formatHeight } from "../util/flattenGridScale";
 import { globalSettingsFromMetadata, terrainOn } from "../settings/globalSettings";
 
-// A token this player let go lower on the terrain than it stood (off a
-// ledge, down a pit): how far it fell, for a moment beside it (a falling
-// figure and the drop), for the fall's rules. Only on this client (local
-// items), the one that moved it.
+// A token this player moved: where it lands up and down (onto a slab, off
+// one: see terrain/landing.ts), its height marker written so; and, let go
+// lower than it stood (off a ledge, down a pit, off a bridge), how far it
+// fell, for a moment beside it (a falling figure and the drop), for the
+// fall's rules. Only on this client (local items), the one that moved it.
 
 const FALL_KEY = getPluginId("fall");
 /** The least drop (grid units) told: a whole one (the drop is shown in whole units of the scene's measure). */
@@ -28,6 +31,28 @@ const LABEL_COLOR = lecturaColor;
 const FIGURE = svgCommands(fallSvg, 64, 64);
 
 const isToken = (item: Item): item is Image => isImage(item) && (item.layer === "CHARACTER" || item.layer === "MOUNT");
+
+/** How long (ms) a token's moves have to stop before it lands: a drag saved in steps (see saveDrag.ts) is one move. */
+const SETTLE_MS = 350;
+/** How long (ms) a landing told by what moved it (see toldLanding) stands for its move. */
+const TOLD_MS = 3000;
+
+/**
+ * Landings worked out by what moved the token (the Medición, the Vistazo: they write its marker
+ * themselves): tokenId -> its height then, and when its move began (its marker may have been
+ * rewritten during the drag, so what was last seen isn't it).
+ */
+const told = new Map<string, { own: number; from: number; at: number }>();
+
+/**
+ * A token this client moved and wrote the marker of itself, landed as
+ * landing.ts says (or as its user set it): not to be landed again here,
+ * only its fall shown, from `from` (its height when the move began).
+ */
+export function toldLanding(tokenId: string, own: number, from: number) {
+  told.set(tokenId, { own, from, at: Date.now() });
+}
+
 
 export function startFalls() {
   /** Where each token was last seen. */
@@ -60,7 +85,7 @@ export function startFalls() {
     // Under the token, centred: a Lectura's label (the same rules: it follows the map's zoom, as the
     // token does), its background fainter, the figure drawn over the room its text leaves at its left.
     const { topLeft, scaledWidth, scaledHeight } = getTokenBounds(onFloor(token), dpi);
-    const text = formatDistance(scale, fell);
+    const text = formatHeight(scale, fell);
     const label = getBandLabel({ x: 0, y: 0 }, { x: 0, y: 0 }, `  ${text}`, LABEL_COLOR);
     // Its left end where it's put (so the figure's place in it is known), the whole about centred.
     const padding = 8;
@@ -105,12 +130,63 @@ export function startFalls() {
       }
     }, SHOWN_MS);
   };
-  const take = (items: Item[]) => {
+  /** Each token's height marker, as last seen. */
+  const seenOwn = new Map<string, number>();
+  /** The scene's items, as last seen. */
+  let latest: Item[] = [];
+  /** Tokens this player is moving: where the moves began, its height then, and the wait for them to stop. */
+  const moving = new Map<string, { from: { x: number; y: number }; own: number; timer: ReturnType<typeof setTimeout> }>();
+  const ownsOf = (items: Item[]) => {
+    const bandSet = bandSetFromMetadata(metadata);
+    const owns = new Map<string, number>();
+    for (const item of items) {
+      if (item.attachedTo && isTokenHeightMarker(item) && !owns.has(item.attachedTo)) {
+        owns.set(item.attachedTo, getTokenHeight(item, bandSet) ?? 0);
+      }
+    }
+    return owns;
+  };
+  /** A token's moves stopped: where it lands, its marker written so, and its fall. */
+  const land = async (tokenId: string, from: { x: number; y: number }, fromOwn: number) => {
+    const token = latest.find((item): item is Image => item.id === tokenId && isToken(item));
+    if (!token) {
+      return;
+    }
     const settings = globalSettingsFromMetadata(metadata);
-    const terrain = terrainOn(settings, gridType) && (settings.showFalls ?? true) ? terrainNow() : [];
+    const terrain = terrainOn(settings, gridType) ? terrainNow() : [];
+    const altitude = settings.enableAltitude ?? true;
+    const own = altitude ? (ownsOf(latest).get(tokenId) ?? 0) : 0;
+    const before = floorsAt(terrain, from);
+    const after = floorsAt(terrain, token.position);
+    const told_ = told.get(tokenId);
+    told.delete(tokenId);
+    const byTool = told_ && Date.now() - told_.at < TOLD_MS ? told_ : null;
+    let landed: number;
+    if (byTool) {
+      landed = byTool.own;
+      fromOwn = byTool.from;
+    } else if (!altitude || own !== fromOwn) {
+      // Its height was set while it moved (the Vistazo's drag, a hotkey): as it was set.
+      landed = own;
+    } else {
+      landed = landedOwn(fromOwn, before, after);
+      if (Math.abs(landed - own) > 1e-3) {
+        await setTokenHeightMarker([token], landed);
+      }
+    }
+    const fell = before.ground + fromOwn - (after.ground + landed);
+    if ((settings.showFalls ?? true) && terrain.length > 0 && fell >= FALL_MIN) {
+      await show(token, fell);
+    }
+  };
+  const take = (items: Item[]) => {
+    latest = items;
+    const owns = ownsOf(items);
     for (const token of items.filter(isToken)) {
       const before = seen.get(token.id);
+      const ownBefore = seenOwn.get(token.id) ?? 0;
       seen.set(token.id, { ...token.position });
+      seenOwn.set(token.id, owns.get(token.id) ?? 0);
       if (!before || (before.x === token.position.x && before.y === token.position.y)) {
         continue;
       }
@@ -118,14 +194,22 @@ export function startFalls() {
       if (shown.has(token.id)) {
         void drop(token.id);
       }
-      if (terrain.length === 0 || token.lastModifiedUserId !== me) {
+      if (token.lastModifiedUserId !== me) {
         continue;
       }
-      // Its own height over the ground is the same where it lands: what it falls is the ground's drop.
-      const fell = terrainAt(terrain, before) - terrainAt(terrain, token.position);
-      if (fell >= FALL_MIN) {
-        void show(token, fell).catch((error) => console.error("Rising Ranges: couldn't show a fall", error));
+      // Landed once its moves stop, from where (and as high as) they began.
+      const going = moving.get(token.id);
+      if (going) {
+        clearTimeout(going.timer);
       }
+      const start = going ?? { from: before, own: ownBefore };
+      moving.set(token.id, {
+        ...start,
+        timer: setTimeout(() => {
+          moving.delete(token.id);
+          land(token.id, start.from, start.own).catch((error) => console.error("Rising Ranges: couldn't land a moved token", error));
+        }, SETTLE_MS),
+      });
     }
   };
   const load = async () => {
@@ -140,6 +224,12 @@ export function startFalls() {
     }
   };
   OBR.scene.items.onChange(take);
+  OBR.broadcast.onMessage(TOLD_LANDING_CHANNEL, (event) => {
+    const told_ = event.data as ToldLandingMessage;
+    if (typeof told_?.tokenId === "string" && Number.isFinite(told_.own) && Number.isFinite(told_.from)) {
+      toldLanding(told_.tokenId, told_.own, told_.from);
+    }
+  });
   OBR.scene.onMetadataChange((next) => (metadata = next));
   OBR.scene.grid.onChange(() => void read().catch(() => {}));
   OBR.scene.onReadyChange((ready) => {
@@ -147,6 +237,9 @@ export function startFalls() {
       void load().catch((error) => console.error("Rising Ranges: falls couldn't start", error));
     } else {
       seen.clear();
+      seenOwn.clear();
+      moving.forEach((going) => clearTimeout(going.timer));
+      moving.clear();
     }
   });
   void OBR.scene.isReady().then((ready) => (ready ? load() : undefined)).catch(() => {});

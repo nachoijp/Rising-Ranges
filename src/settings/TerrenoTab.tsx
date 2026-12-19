@@ -1,5 +1,9 @@
+import InputAdornment from "@mui/material/InputAdornment";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import NumberField from "../util/NumberField";
+import { gridUnit } from "../util/flattenGridScale";
+import { useOBRContext } from "./OBRContext";
 import { FieldLabel } from "./FieldLabel";
 import { LabeledSlider } from "./LabeledSlider";
 import { ChoiceGroup, FoldedSection, ResetButton, SECTION_GAP, SettingSwitch } from "./controls";
@@ -8,7 +12,6 @@ import {
   DEFAULT_TERRAIN_LOOK,
   resolveTerrainLook,
   type GlobalSettings,
-  type GroundLevel,
   type TerrainLook,
 } from "./globalSettings";
 
@@ -24,6 +27,8 @@ export function TerrenoTab({
   onChangeSettings: (changes: Partial<GlobalSettings>) => void;
 }) {
   const t = useTranslation();
+  const { gridScale } = useOBRContext();
+  const multiplier = gridScale.parsed.multiplier || 1;
   const altitude = settings.enableAltitude ?? true;
   const enabled = altitude && (settings.enableTerrain ?? true);
   const look = resolveTerrainLook(settings);
@@ -59,17 +64,30 @@ export function TerrenoTab({
 
       {enabled && (
         <>
-          <ChoiceGroup<GroundLevel>
-            id="ground-level-label"
-            label={t("settings.altura.groundLevel")}
-            tooltip={t("settings.altura.groundLevelTooltip")}
-            value={settings.groundLevel ?? "terrain"}
-            onChange={(groundLevel) => onChangeSettings({ groundLevel })}
-            options={[
-              { value: "terrain", label: t("settings.altura.groundLevelTerrain") },
-              { value: "fixed", label: t("settings.altura.groundLevelFixed") },
-            ]}
-          />
+          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 1 }}>
+            <FieldLabel id="ground-height-label" tooltip={t("settings.altura.groundHeightTooltip")}>
+              {t("settings.altura.groundHeight")}
+            </FieldLabel>
+            <NumberField
+              aria-labelledby="ground-height-label"
+              variant="outlined"
+              size="small"
+              numberToText={(value) => `${+(value * multiplier).toFixed(Math.max(2, gridScale.parsed.digits))}`}
+              textToNumber={(value) => parseFloat(value) / multiplier}
+              step={1 / multiplier}
+              min={-1000}
+              max={1000}
+              value={settings.groundHeight ?? 0}
+              onChange={(groundHeight) => onChangeSettings({ groundHeight })}
+              autoComplete="off"
+              sx={{ width: "100px", flexShrink: 0 }}
+              slotProps={{
+                input: {
+                  endAdornment: <InputAdornment position="end">{gridUnit(gridScale).trim()}</InputAdornment>,
+                },
+              }}
+            />
+          </Stack>
 
           <Stack>
             <Stack sx={{ px: 1 }}>
@@ -152,7 +170,7 @@ export function TerrenoTab({
           </FoldedSection>
 
           <ResetButton
-            onReset={() => onChangeSettings({ groundLevel: undefined, showFalls: undefined, terrainLook: DEFAULT_TERRAIN_LOOK })}
+            onReset={() => onChangeSettings({ groundHeight: undefined, showFalls: undefined, terrainLook: DEFAULT_TERRAIN_LOOK })}
           />
         </>
       )}

@@ -3,7 +3,7 @@ import { sceneDoors } from "./doors";
 import { doorOpening } from "../relief/doorCut";
 import { languageFromMetadata, type Language } from "../i18n/language";
 import { translate, type TranslationKey } from "../i18n/translate";
-import { formatDistance } from "../util/flattenGridScale";
+import { formatDistance, formatHeight } from "../util/flattenGridScale";
 import { gridLookOf, readGridLook } from "./gridLook";
 import { getGridType } from "../util/gridAxonometry";
 import { axonometryOf } from "../engine/axonometry";
@@ -13,7 +13,8 @@ import { onGrid } from "../engine/hex";
 import { computeDistanceRows } from "../distances/rows";
 import { getStoredTheme } from "../theme/themes";
 import { getColorString } from "../util/color";
-import { buildScene, propOf, type Piece, type Reliefs, type Token, type VistazoScene } from "./scene";
+import { bridgeTop, buildScene, inShape, propOf, type Piece, type Reliefs, type Token, type VistazoScene } from "./scene";
+import { landedOwn, TOLD_LANDING_CHANNEL, type Floors, type ToldLandingMessage } from "../terrain/landing";
 import type { Region } from "./view/walls";
 import { settles } from "./settle";
 import { anchorOf, cellToScene, sceneToCell, type Anchor } from "../relief/anchor";
@@ -35,7 +36,7 @@ import { isTemplateItem, setTemplateItem, templateItem, templateOf } from "./tem
 import { LIVE_DRAG_CHANNEL, type LiveDrag } from "./live";
 import { SYNC_CHANNEL, SYNC_HEARTBEAT_MS, SYNC_INTERVAL_MS, SYNC_TIMEOUT_MS, type SyncMessage } from "./sync";
 import { heightStepOf, stepHeight } from "../engine/heights";
-import { globalSettingsFromMetadata, groundHotkey, letterToCode } from "../settings/globalSettings";
+import { globalSettingsFromMetadata, groundHotkey, letterToCode, setGlobalSettings } from "../settings/globalSettings";
 import { setTokenHeightMarker } from "../tokenHeight/markers";
 import { bodyCenterHeight, DEFAULT_TOLERANCE, excessRadius } from "../engine/distance";
 import { isHexShape, originCellsAt, snapToOrigin } from "../engine/hex";
@@ -68,7 +69,7 @@ import { dragSender, othersWatching } from "./remoteObr";
 import { MirrorOut, type Measure } from "./mirrorOut";
 import { heightLabelText } from "../render/computeLectura";
 import { resolveDisplay, showsDistance } from "../settings/display";
-import { fixedGround, liftsTokens } from "../settings/globalSettings";
+import { liftsTokens, shownBase, terrainOn } from "../settings/globalSettings";
 import { elevationPage, footprintPage } from "../background/createTokenHeightMenu";
 import { DragPath } from "../util/dragPath";
 import { saveDraggedToken } from "../util/saveDrag";
@@ -469,6 +470,17 @@ const ease = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 
 const turn = (p: number) => Math.sin(2 * Math.PI * p);
 const swell = (p: number) => (1 - Math.cos(2 * Math.PI * p)) / 2;
 const modsOf = (event: PointerEvent) => ({ shift: event.shiftKey, alt: event.altKey, ctrl: event.ctrlKey || event.metaKey, clicks: 1 });
+
+/** What's under a scene point as the Vistazo has it: the terrain, and the bridges over it (see landing.ts). */
+const floorsAt = (scene: VistazoScene, at: Vector2): Floors => ({
+  ground: scene.measuredAt(at.x, at.y),
+  slabs: scene.bridges
+    .filter((bridge) => inShape(at.x, at.y, bridge.shape))
+    .map((bridge) => {
+      const top = bridgeTop(bridge, at.x, at.y);
+      return { top, bottom: top - (bridge.top - bridge.bottom) };
+    }),
+});
 
 /**
  * The page: everything the Vistazo does, in one function (its parts share the page's state, so they're
@@ -972,18 +984,21 @@ async function start() {
 
   let scene: VistazoScene | null = null;
   const reliefs: Reliefs = { byImage: new Map(), key: "" };
-  const distance = (units: number) => (scene ? formatDistance(scene.scale, units) : String(units));
+  const distance = (units: number) => (scene ? formatHeight(scene.scale, units) : String(units));
   const tokenText = (token: Token) => {
-    const total = token.terrain + token.own;
+    // From the map's ground (Options → Terrain → Ground height), as the 2D marker and the Medición show it.
+    const settings = globalSettingsFromMetadata(sceneMetadata);
+    const terrain = shownBase(settings, token.terrain, terrainOn(settings, gridType));
+    const total = terrain + token.own;
     const detail = token.bridge !== undefined
       ? t("vistazo.onBridge")
       : token.own > 0
-        ? t("vistazo.flying", { terrain: distance(token.terrain), own: distance(token.own) })
+        ? t("vistazo.flying", { terrain: distance(terrain), own: distance(token.own) })
         : token.own < 0
-          ? t(token.terrain === 0 ? "vistazo.buriedGround" : "vistazo.buriedTerrain", { depth: distance(-token.own) })
-          : token.terrain > 0
+          ? t(Math.abs(terrain) < 1e-6 ? "vistazo.buriedGround" : "vistazo.buriedTerrain", { depth: distance(-token.own) })
+          : terrain > 1e-6
             ? t("vistazo.onTerrain")
-            : token.terrain < 0
+            : terrain < -1e-6
               ? t("vistazo.inPit")
               : t("vistazo.onGround");
     return { name: token.name, height: distance(total), detail: token.hidden ? `${detail} · ${t("vistazo.hidden")}` : detail };
@@ -1397,6 +1412,8 @@ async function start() {
     grab: Vector2;
     own: number;
     startOwn: number;
+    /** Its height was stepped in this drag: then it isn't landed where it's dragged (see landing.ts). */
+    heightSet: boolean;
     started: boolean;
     interaction: Promise<InteractionManager<Image>> | null;
     /** Where it's shown (and measured from): on the grid, as Owlbear's own drag shows it. */
@@ -1929,6 +1946,7 @@ async function start() {
           grab: { x: pressed.item.position.x - ground.x, y: pressed.item.position.y - ground.y },
           own: pressed.own,
           startOwn: pressed.own,
+          heightSet: false,
           started: false,
           interaction: null,
           position: pressed.item.position,
@@ -2110,6 +2128,10 @@ async function start() {
                 return;
               }
               move.position = position;
+              // As high as it lands there: onto a bridge, off one (see landing.ts), as the 2D map lands it.
+              if (!move.heightSet && scene && (globalSettingsFromMetadata(sceneMetadata).enableAltitude ?? true)) {
+                move.own = landedOwn(move.startOwn, floorsAt(scene, move.item.position), floorsAt(scene, position));
+              }
               void move.interaction?.then(([update]) => {
                 if (moving === move) {
                   update((token) => {
@@ -2300,6 +2322,7 @@ async function start() {
     if (moving.own === before) {
       return false;
     }
+    moving.heightSet = true;
     showTokenAt(moving.id, moving.position, moving.own);
     mirrorMeasure();
     return true;
@@ -2373,8 +2396,9 @@ async function start() {
     if (something && scene) {
       const settings = globalSettingsFromMetadata(sceneMetadata);
       const bandSet = onGrid(bandSetFromMetadata(sceneMetadata), gridType);
-      // As the Medición: above its own ground, or above the fixed one (see GlobalSettings.groundLevel).
-      const named = (at: { x: number; y: number }, own: number) => heightLabelText(fixedGround(settings) ? scene!.measuredAt(at.x, at.y) + own : own, bandSet, scene!.scale, language);
+      // As the Medición: above the map's ground (see GlobalSettings.groundHeight).
+      const named = (at: { x: number; y: number }, own: number) =>
+        heightLabelText(own + shownBase(settings, scene!.measuredAt(at.x, at.y), terrainOn(settings, gridType)), bandSet, scene!.scale, language);
       const active = activeTemplate && !moving ? templates.find((t) => t.id === activeTemplate) : undefined;
       if (active) {
         const tip = activePart === "tip" && (active.shape === "cone" || active.shape === "line");
@@ -2794,8 +2818,8 @@ async function start() {
       radius,
       originTokenId: move?.id,
       from: { center: at, height, radius },
-      // Above its own ground, or above the fixed one (see GlobalSettings.groundLevel), as the map's.
-      heightText: altitude ? heightLabelText(fixedGround(settings) ? height : own, bandSet, scale, language) : null,
+      // Above the map's ground (see GlobalSettings.groundHeight), as the map's.
+      heightText: altitude ? heightLabelText(own + shownBase(settings, height - own, terrainOn(settings, gridType)), bandSet, scale, language) : null,
       ctx: { bandSet, theme: getStoredTheme(), dpi, axonometry: 0, language, gridScale: scale, showDistance: showsDistance(display.lecturaLabel), display },
       tokens,
     };
@@ -3243,6 +3267,11 @@ async function start() {
         const final = update((token) => {
           token.position = snapped;
         });
+        // Its landing is this drag's (its marker written below): the background's falls.ts only shows its fall.
+        if (snapped.x !== move.item.position.x || snapped.y !== move.item.position.y) {
+          const told: ToldLandingMessage = { tokenId: move.id, own: move.own, from: move.startOwn };
+          await OBR.broadcast.sendMessage(TOLD_LANDING_CHANNEL, told, { destination: "LOCAL" }).catch(() => {});
+        }
         try {
           // Along the way it was dragged, so the fog's walls don't stop it where it went around them, with
           // its attachments, as the Medición saves it (see saveDraggedToken).
@@ -3670,13 +3699,23 @@ async function start() {
     const asked = new URLSearchParams(location.search).get("image");
     session = editor.startEditing({
       t,
+      ground: () => {
+        const settings = globalSettingsFromMetadata(sceneMetadata);
+        return settings.groundHeight ?? null;
+      },
+      // The room's GM setting (see TerrenoTab), from a shape's height: heights shown above it from now on.
+      setGround: async (groundHeight) => {
+        const settings = globalSettingsFromMetadata(await OBR.scene.getMetadata());
+        await setGlobalSettings({ ...settings, groundHeight });
+        sceneMetadata = await OBR.scene.getMetadata();
+      },
       // While the brush is in hand, its first dab readied after each build (see prepareBrush).
       onBrushTool: (inHand) => view.setEditing(inHand),
       images,
       reliefs: reliefs.byImage,
       root: $("reMap"),
       map: $<HTMLCanvasElement>("reMapCanvas"),
-      unit: (h) => formatDistance(scale, Math.abs(h)),
+      unit: (h) => formatHeight(scale, Math.abs(h)),
       onDoors: (image, relief) => {
         reliefs.byImage.set(image, relief);
         showDoors();
@@ -3858,7 +3897,12 @@ async function start() {
     later();
   });
   OBR.scene.onMetadataChange((next) => {
+    // The ground height changed: the tokens' heights are shown from it (see tokenText).
+    const groundChanged = globalSettingsFromMetadata(next).groundHeight !== globalSettingsFromMetadata(sceneMetadata).groundHeight;
     sceneMetadata = next;
+    if (groundChanged) {
+      view.relabel();
+    }
     const now = vistazoAccess(settingsOf(next));
     if (now !== "everyone" && !isGM) {
       void (TAB ? window.parent.close() : FULL ? OBR.modal.close(FULL_MODAL_ID) : closeVistazoPanel());

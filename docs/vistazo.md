@@ -53,6 +53,10 @@ The **?** in the corner lists these too.
 
 **Elevation** in a token's menu is the map's own Elevation menu — its elevation, footprint, height when sunk and base in the Glance — opened beside it as a submenu (rest the pointer on it, or click). The token gets selected, as the menu works on what's selected. The rest of Owlbear's menu (and what other extensions add to it) can't be opened from the Glance: use it on the map.
 
+What's attached to a token on Owlbear's Attachment layer (a condition's picture, a ring, a label) is drawn over it, where the map has it; a picture on that layer attached to no token stands on its own, as a token does.
+
+A token dragged onto a slab steps up onto it; flying, it keeps its height. To put one under a slab, lower it by hand.
+
 A token you drag, or a point you measure from, shows its Measurement on everyone's map too (its rings, the Readings and its height), as a Measurement on the map does; a hidden token's doesn't. Owlbear keeps it there for 15 seconds at most; a point moved or raised after that shows again.
 
 ## The panel
@@ -138,6 +142,7 @@ Shapes are stacked: each one sits on what's under it. Picking one shows its pane
 
 - **Height** — a level over what's under it (**relative**), or a height of its own (**fixed**, the pin under **Measured**).
 - **Type** — **Terrain** (ground you can stand on), **Slab** (a bridge, balcony or platform floating over the terrain: see [Slabs](#slabs)), or **Standing** (the map's picture of it stood upright, as a statue or a tree).
+- **Ground level** — on a flat terrain shape: **Use this height** makes its top the map's ground (Options → Terrain → **Ground height**), from which every height is shown; **Not set** reminds you while the map has none.
 - **Surface** — **Flat**, a **Ramp** (an arrow from one height to another, in steps if you want stairs), or **Inclined** (each corner at its own height).
   - A ramp's arrow goes from its start to its end height: drag its two ends — with any tool, while the ramp is picked — to turn it or to set where the slope starts and ends. The arrow buttons point it up, right, down or left across the whole shape, keeping its heights; **Flip** swaps its start and end heights, so it rises the other way; **Reset** lays it along the shape's longer side again.
 - **3D look** — its walls' look: **Blend** (the default: the map's colors along the wall, the top's running into the foot's, with a subtle grain), **Flat color**, **Stretched edge** and **Folded edge** (the map's edge pulled down the wall), **Brick**, **Stone**, **Earth** or **Wood**; a texture taken from a rectangle of the map; water in it; its edge (a wall, or a soft slope); and **Not covered by slabs** (see [Slabs](#slabs)).
@@ -162,7 +167,7 @@ An inclined shape's surface goes through every corner and height point, in trian
 
 ## Slabs
 
-A slab floats over the terrain at its height, as thick as its **Thickness**. Inclined or ramped, it follows its surface. Tokens can stand on it, and it blocks sight.
+A slab floats over the terrain at its height, as thick as its **Thickness**. Inclined or ramped, it follows its surface. Tokens can stand on it (a token moved onto it, on the map or here, steps up onto it), and it blocks sight. It isn't ground: on the map, a token on it shows its height above the ground by its marker.
 
 The map usually shows the slab from above, so under it the 3D would repeat its drawing on the ground. **Under it** picks what's shown there instead:
 

@@ -480,6 +480,18 @@ aside textarea {
 .tok .lbl {
   transition: opacity 0.15s;
 }
+/* What's attached to it on the Attachment layer (conditions, rings, labels: see syncAttachments), where
+   the map has it: drawn in scene px from its picture's middle, scaled by the card's scale (--u). Not
+   picked: a click goes to the token. */
+.tok .disc > svg.atts {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  overflow: visible;
+  transform: scale(var(--u));
+  transform-origin: 0 0;
+  pointer-events: none;
+}
 /* Under the picture: the name as Owlbear's map has it, then the height and where it stands (that one
    sized by the option: --label-scale). */
 .tok .lbls {
@@ -543,21 +555,27 @@ aside textarea {
 .tok.gmhidden .lbl {
   font-style: italic;
 }
-.tok.gmhidden img {
+.tok.gmhidden img,
+.tok.gmhidden svg.atts {
   opacity: 0.6;
 }
-.tok.hidden img {
+.tok.hidden img,
+.tok.hidden svg.atts {
   opacity: 0.15;
 }
 .tok.hidden .obr-lbl,
 .tok.hidden .lbl {
   opacity: 0.6;
 }
+.tok.buried.hidden svg.atts {
+  opacity: 0.5;
+}
 .tok.buried.hidden img {
   opacity: 0.5;
   filter: grayscale(0.4) drop-shadow(0 0 2px rgba(0, 0, 0, 0.6));
 }
-.xray .tok.hidden img {
+.xray .tok.hidden img,
+.xray .tok.hidden svg.atts {
   opacity: 0.6;
 }
 /* A template's handles: white dots (its tip's ringed with the accent). */

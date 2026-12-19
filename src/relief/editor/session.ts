@@ -129,6 +129,10 @@ export type SessionOptions = {
   onPick?: (shapes: number[]) => void;
   /** "Done" (or the X): editing over. */
   onDone: () => void;
+  /** The scene's fixed ground's height, null if heights aren't shown above one (see EditorHost.groundHeight). */
+  ground?: () => number | null;
+  /** Makes a height the scene's fixed ground (see EditorHost.setGround). */
+  setGround?: (height: number) => Promise<void>;
   /** The 3D shown or hidden beside the map (not worth drawing while it's hidden). */
   onStage?: (shown: boolean) => void;
 };
@@ -867,6 +871,11 @@ export function startEditing(o: SessionOptions, imageId = o.images[0]?.id ?? "",
         const { items, dpi } = o.scene();
         return fogPlans(items, image, dpi, editor.data.w, editor.data.h).flatMap((plan) => plan.doors);
       },
+      groundHeight: o.ground,
+      setGround: o.setGround && (async (height) => {
+        await o.setGround!(height);
+        panel();
+      }),
     },
     loadSettings()
   );

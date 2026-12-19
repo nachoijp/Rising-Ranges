@@ -86,7 +86,7 @@ Turn the whole elevation feature on or off, show markers as icons, as a "⬆️ 
 
 ![The relief drawn on the map as layers](docs/screenshots/terrain-layers.png)
 
-Give the map a relief: raised ground, pits, ramps and stairs, slopes, bridges and balconies. The GM builds it in the **relief editor** — the **Edit relief** button in the 3D Glance, or **Edit relief** in a map image's right-click menu — drawing shapes over the map and giving each its height. A token standing on the relief — at its anchor, its feet once aligned — adds that height to its own when measuring, so an archer on a 30 ft tower is measured from 30 ft up without touching its marker. A token on a bridge is measured from the bridge; one under it, from the ground.
+Give the map a relief: raised ground, pits, ramps and stairs, slopes, bridges and balconies. The GM builds it in the **relief editor** — the **Edit relief** button in the 3D Glance, or **Edit relief** in a map image's right-click menu — drawing shapes over the map and giving each its height. A token standing on the relief — at its anchor, its feet once aligned — adds that height to its own when measuring, so an archer on a 30 ft tower is measured from 30 ft up without touching its marker. A token on a bridge is measured from the bridge; one under it, from the ground. Moved onto a bridge or a platform, a token steps up onto it (its marker set to match), and back down off it; to put it underneath, lower it by hand.
 
 ![The relief editor](docs/screenshots/glance/editor.jpg)
 
@@ -100,7 +100,7 @@ A toolbar button (GM only) picks who sees the terrain on the map: nobody, only t
 
 In the Terrain tab:
 
-- **Ground level** chooses what elevations are shown from: above the terrain each token stands on (*Variable*), or above one fixed ground for the whole map, like sea level (*Fixed*). Distances are the same either way.
+- **Ground height** is the relief height that counts as the map's ground, such as its main floor: every height is shown from there, and anything lower going down. Distances are the same either way. It can also be set from the relief editor: pick a flat terrain shape and press **Use this height** (the shape's panel says **Not set** while it isn't).
 - **Falls** shows how far a token falls when it's moved off a height.
 - Under **Look on the map**, the relief is drawn as *Outlines* in the color of its height, or as *Layers*: filled like stacked cut paper, lighter the higher (or in their height's color), each casting a shadow on what's lower. Shadow, opacity, the outlines and each shape's height label can be tuned or turned off.
 - Terrain can be turned off there too.

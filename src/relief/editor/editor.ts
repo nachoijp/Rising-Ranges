@@ -93,6 +93,10 @@ export interface EditorHost {
   doorsChanged(terrain: boolean): void;
   /** The scene's fog doors over this map (cells), for a door drawn on one to be linked to it. */
   fogDoors(): PlanDoor[];
+  /** The scene's fixed ground's height (grid units: see GlobalSettings.groundHeight), null if heights aren't shown above one. */
+  groundHeight?(): number | null;
+  /** Makes a height (grid units) the scene's fixed ground (see GlobalSettings.groundHeight). */
+  setGround?(height: number): Promise<void>;
 }
 
 /**

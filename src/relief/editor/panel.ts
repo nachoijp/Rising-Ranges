@@ -4,6 +4,7 @@ import { DOOR_H } from "../trace/doors";
 import { linkDoor } from "./doorsEdit";
 import { corners } from "../stand";
 import { HEIGHT_LIMIT, quarter } from "../relief";
+import { inShape } from "../geom";
 import { BRUSHES, type BrushKind } from "./brush";
 import type { PickMode, ReliefEditor, RollerMode, ToolId } from "./editor";
 import { icon, type IconName } from "./icons";
@@ -1717,6 +1718,49 @@ const undersideLabel = (t: T, v: "" | UndersideLook) => t(v === "" ? "relief.und
 /** A shape's type: terrain, slab or standing. */
 export const typeOf = (s: Shape): ShapeType => (s.slab && s.slab > 0 ? "slab" : s.stand ? "stand" : "terrain");
 
+/** A shape's top (grid units over the relief's 0), at a point well inside it; undefined if it's left nothing to stand on. */
+function shapeTop(ed: ReliefEditor, si: number): number | undefined {
+  const layer = ed.relief.layers.find((l) => l.si === si);
+  if (!layer) {
+    return undefined;
+  }
+  // From its box's middle outward: the first point inside it.
+  const { x0, y0, x1, y1 } = layer.box;
+  const n = 9;
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.abs(a - (n - 1) / 2) - Math.abs(b - (n - 1) / 2));
+  for (const i of order) {
+    for (const j of order) {
+      const x = x0 + ((x1 - x0) * (i + 0.5)) / n;
+      const y = y0 + ((y1 - y0) * (j + 0.5)) / n;
+      if (inShape(x, y, layer.ring, layer.holes)) {
+        return Math.round(ed.relief.surface(layer, x, y) * 1e4) / 1e4;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A flat terrain shape's row for the scene's fixed ground: whether it's the one (or none's set, a
+ * reminder), and a button to make it so (see GlobalSettings.groundHeight).
+ */
+function groundRow(ed: ReliefEditor, s: Shape, si: number, t: T, unit: (h: number) => string): string {
+  if (!ed.host.groundHeight || !ed.host.setGround || s.kind !== "flat" || s.slab || s.stand) {
+    return "";
+  }
+  const top = shapeTop(ed, si);
+  if (top === undefined) {
+    return "";
+  }
+  const ground = ed.host.groundHeight();
+  const label = `<span class="l" ${tip(t("relief.shape.ground"), t("relief.shape.groundHint"))}>${esc(t("relief.shape.ground"))}</span>`;
+  if (ground !== null && Math.abs(ground - top) < 1e-3) {
+    return `${label}<span class="line"><span class="muted">${icon("done")} ${esc(t("relief.shape.groundIs"))}</span></span>`;
+  }
+  const now = ground === null ? `<span class="warn">${esc(t("relief.shape.groundUnset"))}</span>` : `<span class="muted">${esc(unit(ground))}</span>`;
+  return `${label}<span class="line">${now}<button type="button" class="field" data-k="asGround" data-top="${top}" ${tip(t("relief.shape.groundUse"), t("relief.shape.groundHint"))}>${esc(t("relief.shape.groundUse"))}</button></span>`;
+}
+
 function shapeProps(el: HTMLElement, ed: ReliefEditor, t: T, unit: (h: number) => string, folded: { body: boolean; look: boolean }) {
   const si = (ed.sel as { i: number }).i;
   const s = ed.data.shapes[si];
@@ -1767,6 +1811,7 @@ function shapeProps(el: HTMLElement, ed: ReliefEditor, t: T, unit: (h: number) =
         ${s.stand ? `<span class="l"></span><label class="check" ${tip(t("relief.shape.wrap"), t(quad ? "relief.shape.wrapHint4" : "relief.shape.wrapHint"))}><input type="checkbox" data-k="wrap" ${s.wrap ? "checked" : ""} /> ${esc(t("relief.shape.wrap"))}</label>` : ""}
         ${s.stand ? "" : `<span class="l">${esc(t("relief.shape.surface"))}</span>${seg("kind", [["flat", "flat", t("relief.shape.flat")], ["ramp", "ramp", t("relief.shape.ramp"), t("relief.shape.rampKindHint")], ["slope", "inclined", t("relief.shape.slope"), t("relief.shape.slopeHint")]], s.kind)}`}
         ${slope ? "" : `<span class="l" ${tip(t("relief.shape.measured"), t("relief.shape.measuredHint"))}>${esc(t("relief.shape.measured"))}</span>${seg("rel", [["rel", "relative", t("relief.shape.rel"), t("relief.shape.relHint")], ["abs", "fixed", t("relief.shape.abs"), t("relief.shape.absHint")]], s.rel ? "rel" : "abs")}`}
+        ${groundRow(ed, s, si, t, unit)}
       </div>
       ${look ? `<div class="section">
         <button type="button" class="shead" data-fold="look" aria-expanded="${!folded.look}"><span class="chev${folded.look ? " closed" : ""}">${icon("expand")}</span>${esc(t("relief.look"))}</button>
@@ -1782,6 +1827,16 @@ function shapeProps(el: HTMLElement, ed: ReliefEditor, t: T, unit: (h: number) =
       const which = button.dataset.fold as "body" | "look";
       folded[which] = !folded[which];
       ed.host.showProps();
+    };
+  }
+  const asGround = el.querySelector<HTMLButtonElement>('[data-k="asGround"]');
+  if (asGround) {
+    asGround.onclick = () => {
+      asGround.disabled = true;
+      ed.host.setGround!(Number(asGround.dataset.top)).catch((error) => {
+        console.error("Rising Ranges: couldn't set the ground's height", error);
+        asGround.disabled = false;
+      });
     };
   }
   const name = el.querySelector<HTMLInputElement>('[data-k="name"]')!;

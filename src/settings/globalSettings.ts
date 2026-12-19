@@ -48,12 +48,14 @@ export type GlobalSettings = {
    */
   isoSunkHead?: boolean;
   /**
-   * What a height is shown and set against, with terrain (see terrain.ts):
-   * "terrain" = above the ground each token stands on, "fixed" = above one
-   * fixed ground for the whole map (like sea level). Distances are the same
-   * either way. Missing = "terrain".
+   * With terrain (see terrain.ts), heights are shown and set above one
+   * ground for the whole map: its height (grid units, over the relief's 0),
+   * e.g. the map's main floor, with what's lower shown below it. Distances
+   * don't depend on it. Missing = 0, not set yet (the relief editor reminds
+   * of it). (An older "groundLevel" key, which could show each token above
+   * its own ground instead, is ignored.)
    */
-  groundLevel?: GroundLevel;
+  groundHeight?: number;
   /** Terrain with a height (see terrain.ts): its context menu, its toolbar button, and zones counting. Missing = true. */
   enableTerrain?: boolean;
   /** A token let go lower on the terrain: how far it fell, shown a moment beside it (see falls.ts). Missing = true. */
@@ -67,8 +69,6 @@ export type GlobalSettings = {
    */
   terrainVisibility?: TerrainVisibility;
 };
-
-export type GroundLevel = "terrain" | "fixed";
 
 /**
  * "outline": just each relief shape's outline in its height's color;
@@ -142,9 +142,14 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
 
 export const DEFAULT_HOTKEY_GROUND = "C";
 
-/** Whether heights are shown and set above one fixed ground (see GlobalSettings.groundLevel). */
-export function fixedGround(settings: GlobalSettings): boolean {
-  return settings.groundLevel === "fixed";
+/**
+ * What's added to a token's own height (its marker's, over the terrain) to
+ * show it, `terrain` the terrain under it: the terrain less the ground's
+ * height (GlobalSettings.groundHeight); with no terrain (`terrainCounts`
+ * false: see terrainOn), nothing.
+ */
+export function shownBase(settings: GlobalSettings, terrain: number, terrainCounts: boolean): number {
+  return terrainCounts ? terrain - (settings.groundHeight ?? 0) : 0;
 }
 
 export function groundHotkey(settings: GlobalSettings): string {
@@ -183,7 +188,7 @@ function isGlobalSettings(value: unknown): value is GlobalSettings {
       value.distancePanel === "gm" ||
       value.distancePanel === "everyone") &&
     (value.vistazo === undefined || value.vistazo === "off" || value.vistazo === "gm" || value.vistazo === "everyone") &&
-    (value.groundLevel === undefined || value.groundLevel === "terrain" || value.groundLevel === "fixed") &&
+    (value.groundHeight === undefined || (typeof value.groundHeight === "number" && Number.isFinite(value.groundHeight))) &&
     optionalBoolean(value.enableTerrain) &&
     optionalBoolean(value.showFalls) &&
     // Each field inside is checked (and falls back) on its own in resolveTerrainLook.

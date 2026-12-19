@@ -11,6 +11,8 @@ import OBR, {
 import { axonometryOf } from "../engine/axonometry";
 import { isHexShape, onGrid, snapToOrigin } from "../engine/hex";
 import { terrainAt, type TerrainZone } from "../terrain/terrain";
+import { floorsAt, landedOwn } from "../terrain/landing";
+import { toldLanding } from "./falls";
 import { terrainNow } from "../relief/live";
 import measureIcon from "../assets/range.svg";
 import { canUpdateItem } from "./permission";
@@ -61,7 +63,7 @@ import { DEFAULT_LANGUAGE, languageFromMetadata, type Language } from "../i18n/l
 import { translate } from "../i18n/translate";
 import {
   DEFAULT_GLOBAL_SETTINGS,
-  fixedGround,
+  shownBase,
   globalSettingsFromMetadata,
   terrainOn,
   groundHotkey,
@@ -102,6 +104,10 @@ let fixedDrag = false;
 let downTarget: Item | null = null;
 /** That token's height before this Medición changed it — restored on cancel. */
 let originHeightBeforeEdit = 0;
+/** A drop somewhere else than where it began. */
+const movedFrom = (to: { x: number; y: number } | null | undefined, from: { x: number; y: number } | undefined) => !!to && !!from && (to.x !== from.x || to.y !== from.y);
+/** Whether its height was set in this Medición (Z/X): then it isn't landed where it's dragged (see landing.ts). */
+let heightEdited = false;
 /** Where the dragged token is now; downTarget keeps its starting position. */
 let liveTokenPosition: Vector2 | null = null;
 /** The dragged token's way so far, to save its move along (see dragPath.ts). */
@@ -273,9 +279,9 @@ function originTerrain(): number {
   return terrainAt(activeTerrain, at);
 }
 
-/** The Origen's height as shown and set: above its own ground, or above the fixed one (GlobalSettings.groundLevel). */
+/** The Origen's height as shown and set: above the map's ground (GlobalSettings.groundHeight). */
 function shownOriginHeight(): number {
-  return fixedGround(activeSettings) ? originHeight + originTerrain() : originHeight;
+  return originHeight + shownBase(activeSettings, originTerrain(), activeTerrainOn);
 }
 
 function currentHeightLabelText() {
@@ -425,6 +431,7 @@ function cleanup() {
   pendingPointerPosition = null;
   pendingLecturaPosition = null;
   originHeightBeforeEdit = 0;
+  heightEdited = false;
   forgetCache();
   liveTokenPosition = null;
   dragPath = new DragPath();
@@ -461,12 +468,16 @@ async function releaseMedicion(pin: boolean) {
     const tokenBefore = downTarget?.id;
     const startBefore = downTarget?.position;
     const markerBefore = activeAltitudeEnabled ? originMarkerRequest(originHeight) : null;
+    const ownBefore = originHeightBeforeEdit;
     await toolDownSetup;
     // A new press meanwhile already ended this Medición, and everything
     // read from here on would be its: only the dragged token, and its
     // marker, are ours to finish.
     if (toolDownGeneration !== before) {
       const landed = interaction ? await saveTokenPosition(interaction, path) : null;
+      if (movedFrom(landed, startBefore) && tokenBefore && markerBefore) {
+        toldLanding(tokenBefore, markerBefore.height, ownBefore);
+      }
       const position = landed ?? startBefore;
       await enqueueOriginMarkerWrite(
         markerBefore && position
@@ -482,6 +493,8 @@ async function releaseMedicion(pin: boolean) {
   }
   const startPosition = downTarget?.position;
   const markerRequest = activeAltitudeEnabled ? originMarkerRequest(originHeight) : null;
+  /** Its height when the drag began (its marker's rewritten as it goes: see landDragged). */
+  const ownBefore = originHeightBeforeEdit;
   const generation = toolDownGeneration;
   const fixedTokenId = fixedDrag ? downTarget?.id : undefined;
   const draggedTokenId = downTarget?.id;
@@ -536,6 +549,11 @@ async function releaseMedicion(pin: boolean) {
     cleanup();
   }
   const landed = interaction ? await saveTokenPosition(interaction, path) : null;
+  // Landed here (see landDragged): not again by falls.ts, which still shows its fall. Only if it
+  // moved (dropped where it began, no move comes to falls.ts to take it).
+  if (movedFrom(landed, startPosition) && draggedTokenId && markerRequest) {
+    toldLanding(draggedTokenId, markerRequest.height, ownBefore);
+  }
   // The marker goes where the token really ended up: where it was dropped
   // if that was saved, back at the start otherwise.
   const position = landed ?? startPosition;
@@ -571,6 +589,25 @@ async function cancelMedicion() {
   await restoreOriginMarker(restore);
 }
 
+/**
+ * The dragged token, where it's dragged: as high as it lands there (onto a
+ * slab, off one: see landing.ts), its marker too; unless its height was set
+ * in this Medición.
+ */
+function landDragged(position: Vector2) {
+  if (!downTarget || heightEdited || !activeAltitudeEnabled) {
+    return;
+  }
+  const next = landedOwn(originHeightBeforeEdit, floorsAt(activeTerrain, downTarget.position), floorsAt(activeTerrain, position));
+  if (next === originHeight) {
+    return;
+  }
+  originHeight = next;
+  refreshHeightLabel();
+  // Not awaited, writes are queued.
+  enqueueOriginMarkerWrite(originMarkerRequest(originHeight));
+}
+
 /** Moves the dragged token under the pointer, snapped. */
 async function moveDraggedToken(pointer: Vector2) {
   if (!tokenInteraction) {
@@ -584,6 +621,7 @@ async function moveDraggedToken(pointer: Vector2) {
       token.position = position;
     });
     liveTokenPosition = position;
+    landDragged(position);
     if (downTarget) {
       setDraggedToken(downTarget.id, position);
       // To the others' Vistazos too, unless it's hidden (a secret Medición's).
@@ -968,6 +1006,7 @@ export function createMeasureTool(language: Language, settings: GlobalSettings) 
         return;
       }
       originHeight = next;
+      heightEdited = true;
       if (fixedDragging && downTarget) {
         setFixedLive(downTarget.id, { position: liveTokenPosition ?? downTarget.position, height: next });
       }

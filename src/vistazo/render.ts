@@ -25,7 +25,7 @@ import { doorMesh, type DoorMap, type DoorView } from "./doors";
 
 import { BASE_TEXTURE_MAX, DETAIL_SIZE, FULL_BUDGET, LIGHT, QUALITY, SOURCE_BUDGET, STONE, TEXTURE_MAX, VIEW_CELL, type Camera, type DistanceLine, type Options, type Reach, type Texture, type TokenText, type TokenView, type Wall, tintOf } from "./view/types";
 import { isShared, patternTexture } from "./view/patterns";
-import { floorOf, mediaElement, propsKey, stopVideo, propToken, raised, skinAcross, skinPoint, visibleOnScreen } from "./view/helpers";
+import { floorOf, mediaElement, propsKey, stopVideo, propToken, raised, skinAcross, skinPoint, syncAttachments, visibleOnScreen } from "./view/helpers";
 import { AnimatedImage, animationOf, mayAnimate, stopAnimation } from "./view/animated";
 import { computeWalls, wallsByEdge, type Region } from "./view/walls";
 import { BaseBatch, moveBase, ringMaterial, type BaseSeat } from "./view/bases";
@@ -3824,6 +3824,8 @@ export class VistazoView {
       const img = mediaElement(token.url, token.video);
       const { name, title, detail } = this.options.tokenLabels !== "none" ? labelsIn(disc, this.options.tokenLabels) : {};
       disc.append(img);
+      // Its conditions and markers over it, as on the map.
+      syncAttachments(disc, token);
       el.appendChild(disc);
       overlay.appendChild(el);
       const view: TokenView = { token, el, disc, img, zTok, screen: { x: 0, y: 0 }, hidden: false, marks: { ring: null, stem }, seat, painted, name, title, detail };
@@ -5009,6 +5011,7 @@ export class VistazoView {
     const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     for (const view of views) {
       const token = byId.get(view.token.id)!;
+      syncAttachments(view.disc, token);
       const moved = token.x !== view.token.x || token.y !== view.token.y || token.own !== view.token.own || token.terrain !== view.token.terrain;
       view.el.classList.toggle("gmhidden", token.hidden);
       // Sliding there already (the scene drawn again meanwhile): left to get there, not started over.

@@ -1,5 +1,6 @@
 import { isImage, type GridScale, type GridType, type Image, type Item } from "@owlbear-rodeo/sdk";
 import { visibleNow } from "../util/attachments";
+import { attachmentSvg } from "./view/attachmentSvg";
 import type { SceneRecipe } from "./terrainJob";
 import type { MultiPolygon, Pair } from "polygon-clipping";
 import polygonClipping from "../terrain/clip";
@@ -103,7 +104,16 @@ export type Token = {
   base?: VistazoBase;
   /** Raised to a bridge's top over where it is: it stands on it (drawn so, not flying); that top, grid units. */
   bridge?: number;
+  /**
+   * What's attached to it on the Attachment layer (conditions, status markers, rings, labels), the
+   * lowest first, as SVG from its image's middle in scene px (see attachmentSvg): drawn over it as on
+   * the map. None on a marker or a prop.
+   */
+  attachments?: Attachment[];
 };
+
+/** An item on the Attachment layer over a token (see Token.attachments): its id and its drawing. */
+export type Attachment = { id: string; svg: string };
 
 /** An image of the Props layer, where it lies, to draw flat on the ground or standing; `own`: its height above the terrain, set like a token's (the Elevation menu works on props too). */
 export type Prop = {
@@ -302,8 +312,10 @@ export function terrainSource(
 ): { key: string; terrainOff: boolean; tokenItems: Image[]; shut: (door: Door, i: number, image: string) => boolean } {
   const settings = globalSettingsFromMetadata(metadata);
   const terrainOff = !terrainOn(settings, gridType);
-  // Characters, and mounts with them (a horse is a creature too).
-  const tokenItems = items.filter((item): item is Image => isImage(item) && (item.layer === "CHARACTER" || item.layer === "MOUNT"));
+  // Characters, and mounts with them (a horse is a creature too); and pictures on the Attachment layer
+  // on their own (on no token: see attachedToToken), stood up as tokens too.
+  const creatures = items.filter((item): item is Image => isImage(item) && (item.layer === "CHARACTER" || item.layer === "MOUNT"));
+  const tokenItems = [...creatures, ...looseAttachments(items, creatures)];
   // A secret door shut is the wall to a player: not cut (see doorCut.ts), till its fog door opens.
   // And one by the fog, shut (see Reliefs.shutDoors).
   const byFog = new Set(playerView ? (reliefs.shutDoors ?? []) : []);
@@ -311,6 +323,44 @@ export function terrainSource(
   const shutKey = playerView ? [...reliefs.byImage].map(([image, r]) => (r.data.doors ?? []).map((d, i) => (shut(d, i, image) ? 1 : 0)).join("")).join(",") : "";
   const key = terrainKeyOf(items, tokenItems, dpi, terrainOff, `${reliefKey}${reliefs.surfaced ? "+surfaced" : ""}|${shutKey}`);
   return { key, terrainOff, tokenItems, shut };
+}
+
+/**
+ * Of the Attachment layer's items, each attached to one of `tokens` (straight, or through other
+ * attachments), with the token it's on: drawn over that token (see Token.attachments).
+ */
+export function attachedToToken(items: Item[], tokens: Set<string>): Map<string, string> {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const on = new Map<string, string>();
+  for (const item of items) {
+    if (item.layer !== "ATTACHMENT") {
+      continue;
+    }
+    let up = item.attachedTo;
+    for (let depth = 0; up && !tokens.has(up) && depth < 16; depth++) {
+      up = byId.get(up)?.attachedTo;
+    }
+    if (up && tokens.has(up)) {
+      on.set(item.id, up);
+    }
+  }
+  return on;
+}
+
+/**
+ * The Attachment layer's pictures on no token, stood up as tokens of their own: those at the top of
+ * their chain on that layer (attached to nothing, or to something on another layer), then any left
+ * on no token (under a shape on its own); what's attached to them drawn over them.
+ */
+function looseAttachments(items: Item[], creatures: Image[]): Image[] {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const pictures = items.filter((item): item is Image => isImage(item) && item.layer === "ATTACHMENT");
+  const ids = new Set(creatures.map((item) => item.id));
+  const onCreature = attachedToToken(items, ids);
+  const roots = pictures.filter((item) => !onCreature.has(item.id) && byId.get(item.attachedTo ?? "")?.layer !== "ATTACHMENT");
+  roots.forEach((item) => ids.add(item.id));
+  const onToken = attachedToToken(items, ids);
+  return [...roots, ...pictures.filter((item) => !ids.has(item.id) && !onToken.has(item.id))];
 }
 
 /**
@@ -345,6 +395,22 @@ export function buildScene(
   const heights = new Map<string, number>();
   // Hidden as Owlbear shows it: an attachment of a hidden item too (unless it's set not to follow its visibility).
   const byId = new Map(items.map((item) => [item.id, item]));
+  // What's on the Attachment layer over each token (attached to it, or to something attached to it),
+  // shown ones only, the lowest first.
+  const attachedTo = new Map<string, Item[]>();
+  for (const [id, up] of attachedToToken(items, new Set(tokenItems.map((token) => token.id)))) {
+    const item = byId.get(id)!;
+    if (item.visible) {
+      attachedTo.set(up, [...(attachedTo.get(up) ?? []), item]);
+    }
+  }
+  const attachmentsOf = (token: Image): Attachment[] => {
+    const [x, y] = imageToScene(token, dpi, token.image.width / 2, token.image.height / 2);
+    return (attachedTo.get(token.id) ?? [])
+      .sort((a, b) => a.zIndex - b.zIndex)
+      .map((item) => ({ id: item.id, svg: attachmentSvg(item, { x, y }, dpi) }))
+      .filter((attachment) => attachment.svg !== "");
+  };
   const tokens: Token[] = tokenItems.map((item) => {
     const floor = onFloor(item);
     const [x, y] = imageToScene(floor, dpi, floor.image.width / 2, floor.image.height / 2);
@@ -366,6 +432,7 @@ export function buildScene(
       hidden: !visibleNow(byId, item),
       item,
       base: getVistazoBase(item),
+      attachments: attachmentsOf(item),
     };
     // Raised exactly to a bridge's top over it: standing on the bridge.
     const total = token.terrain + token.own;

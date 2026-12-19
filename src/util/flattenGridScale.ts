@@ -20,3 +20,13 @@ export function flattenGridScale(scale: GridScale, multiplier = 1): string {
 export function formatDistance(scale: GridScale, gridUnits: number): string {
   return flattenGridScale(scale, Math.round(gridUnits));
 }
+
+/**
+ * A height in grid units as text, to a quarter of a grid unit (as the relief
+ * and the markers go: 1.5 cells of 5 ft is "7.5ft", not "10ft"), with no
+ * trailing zeros.
+ */
+export function formatHeight(scale: GridScale, gridUnits: number): string {
+  const value = (Math.round(gridUnits * 4) / 4) * scale.parsed.multiplier;
+  return `${+value.toFixed(Math.max(2, scale.parsed.digits))}${gridUnit(scale)}`;
+}

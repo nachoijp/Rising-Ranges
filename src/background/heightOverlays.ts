@@ -19,11 +19,11 @@ import { getPluginId } from "../util/getPluginId";
 import { sendLiveDrag } from "../vistazo/live";
 import { isVistazoShown } from "../vistazo/panel";
 import { applyLabelTextStyle, getColorString, getIconStrokeColor } from "../util/color";
-import { formatDistance } from "../util/flattenGridScale";
+import { formatHeight } from "../util/flattenGridScale";
 import { getStoredTheme, THEME_STORAGE_KEYS } from "../theme/themes";
 import { BandSet, IconPosition } from "../engine/types";
 import { bandSetFromMetadata } from "../bandSets/bandSets";
-import { fixedGround, globalSettingsFromMetadata, liftsTokens, terrainOn } from "../settings/globalSettings";
+import { globalSettingsFromMetadata, liftsTokens, shownBase, terrainOn } from "../settings/globalSettings";
 import { terrainAt } from "../terrain/terrain";
 import { onReliefsChange, terrainNow } from "../relief/live";
 import { computeIconAnchor, getTokenBounds, getTokenRadius } from "../render/iconAnchor";
@@ -167,7 +167,7 @@ function wantedLabel(
   look: MarkerLook,
   held: boolean
 ): Piece {
-  const text = height ? `${height > 0 ? ARROW.up : ARROW.down} ${formatDistance(scale, Math.abs(height))}` : "";
+  const text = height ? `${height > 0 ? ARROW.up : ARROW.down} ${formatHeight(scale, Math.abs(height))}` : "";
   const baseColor = height ? markerBaseColor(height, bandSet, getStoredTheme()) : GROUND_COLOR;
   const color = getColorString(baseColor);
   const { position: side, distance: iconDistance, size } = look.tuning;
@@ -420,8 +420,8 @@ function computeWanted(): Map<string, Wanted> {
   }
   const bandSet = bandSetFromMetadata(metadata);
   const lifting = liftsTokens(settings, gridType);
-  const fixed = fixedGround(settings);
-  const terrain = fixed && terrainOn(settings, gridType) ? terrainNow() : [];
+  const counts = terrainOn(settings, gridType);
+  const terrain = counts ? terrainNow() : [];
   const markers = new Map<string, Path>();
   for (const item of items) {
     if (isTokenHeightMarker(item) && item.attachedTo && !markers.has(item.attachedTo)) {
@@ -461,10 +461,10 @@ function computeWanted(): Map<string, Wanted> {
     const held = midDrag || !!live;
     // Drawn as the token is: faded for the GM when it's hidden, even by what it's attached to.
     const placed = { ...token, ...(live ? { position: live.position } : {}), visible: shown };
-    // Above its own ground, or above the fixed one, the terrain where it is
-    // included (see GlobalSettings.groundLevel): then its icons are drawn
-    // for that height rather than taken from its marker.
-    const height = fixed ? own + terrainAt(terrain, placed.position) : own;
+    // Above the map's ground, the terrain where it is included (see
+    // GlobalSettings.groundHeight): then its icons are drawn for that height
+    // rather than taken from its marker.
+    const height = own + shownBase(settings, terrainAt(terrain, placed.position), counts);
     const drawing =
       height === own
         ? marker && { commands: marker.commands, strokeWidth: marker.style.strokeWidth }

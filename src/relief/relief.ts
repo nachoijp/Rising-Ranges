@@ -296,6 +296,18 @@ export class Relief {
     return found;
   }
 
+  /** Every slab over a point: its surface there and its underside; of the first `upTo` shapes alone, if given. */
+  slabsAt(x: number, y: number, upTo = Infinity): { top: number; bottom: number }[] {
+    const found: { top: number; bottom: number }[] = [];
+    for (const layer of this.slabLayers) {
+      if (layer.si < upTo && covers(layer, x, y)) {
+        const top = this.surface(layer, x, y);
+        found.push({ top, bottom: top - layer.thick });
+      }
+    }
+    return found;
+  }
+
   // ---------- Working it out ----------
 
   /** A shape's outline and its holes, as points. */

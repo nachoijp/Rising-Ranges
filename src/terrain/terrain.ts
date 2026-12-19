@@ -119,6 +119,8 @@ export type TerrainZone = {
   slope?: RampSlope;
   /** Its height at each point, where it isn't flat (a relief's: see relief/measure.ts). */
   surface?: (point: Vector2) => number;
+  /** The slabs over a point (a relief's: bridges, balconies), wherever it is; not ground (see slabsAt). */
+  slabs?: (point: Vector2) => { top: number; bottom: number }[];
 };
 
 /** How high a ramp is at a point: from its low end to `height`, by how far up it the point is. */
@@ -382,6 +384,11 @@ export function terrainAt(zones: TerrainZone[], point: Vector2): number {
     }
   }
   return 0;
+}
+
+/** Every zone's slabs over a point (see TerrainZone.slabs): over the ground, not part of it (see landing.ts). */
+export function slabsAt(zones: TerrainZone[], point: Vector2): { top: number; bottom: number }[] {
+  return zones.flatMap((zone) => zone.slabs?.(point) ?? []);
 }
 
 /** A zone's outline(s) in scene coordinates, for drawing it (see terrainView.ts); a ramp's slope as terrainZones has it. */

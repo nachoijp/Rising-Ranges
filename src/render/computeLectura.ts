@@ -8,7 +8,7 @@ import { findBandIndex } from "../engine/bands";
 import { toFloor } from "../engine/axonometry";
 import { bandAtHeight, heightStepOf } from "../engine/heights";
 import { BandSet } from "../engine/types";
-import { formatDistance } from "../util/flattenGridScale";
+import { formatHeight } from "../util/flattenGridScale";
 import type { DisplaySettings } from "../settings/display";
 import { type Language } from "../i18n/language";
 import { translate } from "../i18n/translate";
@@ -113,7 +113,7 @@ export function heightLabelText(
   // By Banda, a height that is one is called by its name; otherwise (or by
   // cell) it's the distance itself.
   const band = bandSet && heightStepOf(bandSet) === "band" ? bandAtHeight(height, bandSet) : undefined;
-  const text = band ? band.name : gridScale ? formatDistance(gridScale, Math.abs(height)) : String(Math.abs(height));
+  const text = band ? band.name : gridScale ? formatHeight(gridScale, Math.abs(height)) : String(Math.abs(height));
   // Emoji arrows: Owlbear's map font has no plain ↑/↓.
   return `${text} ${height > 0 ? "⬆️" : "⬇️"}`;
 }
